@@ -4,12 +4,16 @@ import { Filter, Search } from 'lucide-react';
 import { Badge, ObjectDot, TypeBadge } from './ui';
 import { STATUS_CLS, STATUS_RU, fmtDate } from '@/lib/format';
 import { inDateRange, reqTitle } from '@/lib/requestHelpers';
+import { useUrlState } from '@/lib/useUrlState';
 
 const selectCls = 'rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-xs text-stone-600 focus:border-stone-400 focus:outline-none focus:ring-2 focus:ring-amber-100';
 
 /** Архив: закрытые и отклонённые заявки, видимость по роли — как в эталоне (ArchiveView). */
 export function ArchiveTab({ me, boot, requests, onOpen }: { me: any; boot: any; requests: any[]; onOpen: (id: string) => void }) {
-  const [f, setF] = useState<'all' | 'DONE' | 'REJECTED'>('all');
+  // переживает «открыть заявку → назад» через URL — см. тот же приём в SupplyBoard (boardList/boardView)
+  const [rawF, setRawF] = useUrlState('archStatus', 'all');
+  const f: 'all' | 'DONE' | 'REJECTED' = rawF === 'DONE' || rawF === 'REJECTED' ? rawF : 'all';
+  const setF = (v: 'all' | 'DONE' | 'REJECTED') => setRawF(v);
   const [q, setQ] = useState('');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');

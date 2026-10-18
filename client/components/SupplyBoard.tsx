@@ -1,6 +1,7 @@
 'use client';
 import { useState } from 'react';
 import { api } from '@/lib/api';
+import { useUrlState } from '@/lib/useUrlState';
 import {
   Search, Filter, FileDown, Table, Columns, Inbox, User, AlertTriangle, Calendar, Layers, Pause,
   CheckCircle2, ChevronUp, ChevronDown, ChevronLeft, ChevronRight, Check, Plus, Paperclip, ListChecks,
@@ -8,7 +9,7 @@ import {
 import { btnGhost, DueBadge, ObjectDot, TypeBadge, appConfirm, appPrompt } from './ui';
 import { TYPE_RU, PRIORITY_RU, STATUS_RU, fmtDate } from '@/lib/format';
 import {
-  HAS_ITEMS, TYPE_BORDER, PRI_RANK, PRI_SELECT_CLS, reqTitle, itemProgress, inDateRange, toCSV, downloadFile,
+  HAS_ITEMS, TYPE_BORDER, PRI_RANK, PRI_SELECT_CLS, reqTitle, reqComposition, itemProgress, inDateRange, toCSV, downloadFile,
 } from '@/lib/requestHelpers';
 
 const selectCls = 'rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-xs text-stone-600 focus:border-stone-400 focus:outline-none focus:ring-2 focus:ring-amber-100';
@@ -35,9 +36,24 @@ export function SupplyBoard({ me, boot, requests, onOpen, onReplace, onReloadAll
   onReplace: (r: any) => void; onReloadAll: () => void;
   selecting?: boolean; selected?: string[]; onToggleSel?: (id: string) => void; selectableCheck?: (r: any) => boolean;
 }) {
-  const [list, setList] = useState<'inbox' | 'mine' | 'urgent' | 'today' | 'all' | 'postponed' | 'done'>('inbox');
-  const [view, setView] = useState<'table' | 'board'>('table');
-  const [sort, setSort] = useState<'priority' | 'created' | 'due' | 'overdue' | 'object'>('priority');
+  // list/view/sort переживают переход «открыть заявку → назад» через URL — раньше это были
+  // обычные useState, и при возврате с карточки заявки SupplyBoard перемонтировался с нуля,
+  // откатывая пользователя на дефолтную вкладку «Входящие» вместо той, где он реально был
+  const [rawList, setRawList] = useUrlState('boardList', 'inbox');
+  const LIST_KEYS = ['inbox', 'mine', 'urgent', 'today', 'all', 'postponed', 'done'] as const;
+  type ListKey = typeof LIST_KEYS[number];
+  const list: ListKey = LIST_KEYS.includes(rawList as ListKey) ? (rawList as ListKey) : 'inbox';
+  const setList = (v: ListKey) => setRawList(v);
+
+  const [rawView, setRawView] = useUrlState('boardView', 'table');
+  const view: 'table' | 'board' = rawView === 'board' ? 'board' : 'table';
+  const setView = (v: 'table' | 'board') => setRawView(v);
+
+  const [rawSort, setRawSort] = useUrlState('boardSort', 'priority');
+  const SORT_KEYS = ['priority', 'created', 'due', 'overdue', 'object'] as const;
+  type SortKey = typeof SORT_KEYS[number];
+  const sort: SortKey = SORT_KEYS.includes(rawSort as SortKey) ? (rawSort as SortKey) : 'priority';
+  const setSort = (v: SortKey) => setRawSort(v);
   const [deptF, setDeptF] = useState('all'); const [typeF, setTypeF] = useState('all'); const [objF, setObjF] = useState('all');
   const [q, setQ] = useState(''); const [dateFrom, setDateFrom] = useState(''); const [dateTo, setDateTo] = useState('');
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -89,17 +105,16 @@ export function SupplyBoard({ me, boot, requests, onOpen, onReplace, onReloadAll
 
   const TCOLS = [
     { k: 'number', t: '№', get: (r: any) => r.number },
-    { k: 'title', t: 'Заявка', get: (r: any) => reqTitle(r, boot) },
+    { k: 'title', t: 'Заявка', get: (r: any) => reqComposition(r, boot) },
     { k: 'type', t: 'Тип', get: (r: any) => TYPE_RU[r.type] },
     { k: 'dept', t: 'Отдел', get: deptName },
     { k: 'object', t: 'Объект', get: (r: any) => objOf(r)?.name || '' },
     { k: 'priority', t: 'Приоритет', get: (r: any) => PRIORITY_RU[r.priority], cmp: (a: any, b: any) => PRI_RANK[a.priority] - PRI_RANK[b.priority] },
     { k: 'due', t: 'Срок', get: (r: any) => (r.due ? fmtDate(r.due) : '—'), cmp: (a: any, b: any) => (a.due ? +new Date(a.due) : 8.64e15) - (b.due ? +new Date(b.due) : 8.64e15) },
-    { k: 'status', t: 'Статус', get: (r: any) => STATUS_RU[r.status] || r.status },
     { k: 'created', t: 'Создана', get: (r: any) => fmtDate(r.createdAt), cmp: (a: any, b: any) => +new Date(a.createdAt) - +new Date(b.createdAt) },
     { k: 'spent', t: 'Потрачено', get: (r: any) => (r.spent != null ? r.spent : ''), cmp: (a: any, b: any) => (Number(a.spent) || 0) - (Number(b.spent) || 0) },
   ];
-  const tcol = TCOLS.find((c) => c.k === tsort.k) || TCOLS[8];
+  const tcol = TCOLS.find((c) => c.k === tsort.k) || TCOLS.find((c) => c.k === 'created') || TCOLS[0];
   const tRows = [...rows].sort((a, b) => tsort.d * ((tcol as any).cmp ? (tcol as any).cmp(a, b) : String(tcol.get(a)).localeCompare(String(tcol.get(b)), 'ru')));
   const thClick = (k: string) => setTsort((p) => (p.k === k ? { k, d: -p.d } : { k, d: 1 }));
   const exportRows = () => downloadFile(`zayavki-${new Date().toISOString().slice(0, 10)}.csv`, toCSV([TCOLS.map((c) => c.t), ...(view === 'table' ? tRows : rows).map((r) => TCOLS.map((c) => c.get(r)))]), 'text/csv');
@@ -315,7 +330,7 @@ export function SupplyBoard({ me, boot, requests, onOpen, onReplace, onReloadAll
                   <td className="px-3 py-2 font-mono text-xs font-semibold text-stone-900">{r.number}</td>
                   <td className="px-3 py-2 text-stone-800">
                     <div className="flex items-center gap-1.5">
-                      <span className="block truncate" style={{ maxWidth: 260 }}>{reqTitle(r, boot)}</span>
+                      <span className="block truncate" style={{ maxWidth: 340 }}>{reqComposition(r, boot)}</span>
                       {r.postponed && <Pause className="h-3.5 w-3.5 shrink-0 text-rose-600" />}
                     </div>
                   </td>
@@ -324,7 +339,6 @@ export function SupplyBoard({ me, boot, requests, onOpen, onReplace, onReloadAll
                   <td className="px-3 py-2 text-xs text-stone-500">{objOf(r)?.name || '—'}</td>
                   <td className="px-3 py-2"><span className={`inline-flex items-center rounded-md border px-2 py-0.5 text-xs ${PRI_SELECT_CLS[r.priority]}`}>{PRIORITY_RU[r.priority]}</span></td>
                   <td className="px-3 py-2 font-mono text-xs">{r.due ? fmtDate(r.due) : '—'}</td>
-                  <td className="px-3 py-2"><span className="rounded-full border px-2 py-0.5 text-xs">{STATUS_RU[r.status] || r.status}</span></td>
                   <td className="px-3 py-2 font-mono text-xs text-stone-500">{fmtDate(r.createdAt)}</td>
                   <td className="px-3 py-2 font-mono text-xs">{r.spent != null ? r.spent : '—'}</td>
                 </tr>

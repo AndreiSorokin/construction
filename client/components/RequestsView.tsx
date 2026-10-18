@@ -5,7 +5,7 @@ import { useUrlState } from '@/lib/useUrlState';
 import { ChevronDown, ChevronUp, Filter, Pause, Plus, Search } from 'lucide-react';
 import { Badge, Card, Empty, btnPrimary, btnGhost, pillCls, DueBadge, ObjectDot, TypeBadge, BulkBar, appConfirm, appPrompt } from './ui';
 import { STATUS_CLS, STATUS_RU, TYPE_RU, PRIORITY_RU, fmtDate } from '@/lib/format';
-import { reqTitle, PRI_RANK, PRI_SELECT_CLS, TYPE_BORDER } from '@/lib/requestHelpers';
+import { reqTitle, reqComposition, PRI_RANK, PRI_SELECT_CLS, TYPE_BORDER } from '@/lib/requestHelpers';
 import { SupplyBoard } from './SupplyBoard';
 
 const PRI_BORDER: Record<string, string> = {
@@ -122,17 +122,16 @@ export function RequestsView({ me, boot, requests, onOpen, onNew, onDrafts, onCo
   const [tsort, setTsort] = useState<{ k: string; d: number }>({ k: 'created', d: -1 });
   const TCOLS = [
     { k: 'number', t: '№', get: (r: any) => r.number },
-    { k: 'title', t: 'Заявка', get: (r: any) => reqTitle(r, boot) },
+    { k: 'title', t: 'Заявка', get: (r: any) => reqComposition(r, boot) },
     { k: 'type', t: 'Тип', get: (r: any) => TYPE_RU[r.type] },
     { k: 'dept', t: 'Отдел', get: deptName },
     { k: 'object', t: 'Объект', get: (r: any) => objOf(r)?.name || '' },
     { k: 'priority', t: 'Приоритет', get: (r: any) => PRIORITY_RU[r.priority], cmp: (a: any, b: any) => PRI_RANK[a.priority] - PRI_RANK[b.priority] },
     { k: 'due', t: 'Срок', get: (r: any) => (r.due ? fmtDate(r.due) : '—'), cmp: (a: any, b: any) => (a.due ? +new Date(a.due) : 8.64e15) - (b.due ? +new Date(b.due) : 8.64e15) },
-    { k: 'status', t: 'Статус', get: (r: any) => STATUS_RU[r.status] || r.status },
     { k: 'created', t: 'Создана', get: (r: any) => fmtDate(r.createdAt), cmp: (a: any, b: any) => +new Date(a.createdAt) - +new Date(b.createdAt) },
     { k: 'spent', t: 'Потрачено', get: (r: any) => (r.spent != null ? r.spent : ''), cmp: (a: any, b: any) => (Number(a.spent) || 0) - (Number(b.spent) || 0) },
   ];
-  const tcol = TCOLS.find((c) => c.k === tsort.k) || TCOLS[8];
+  const tcol = TCOLS.find((c) => c.k === tsort.k) || TCOLS.find((c) => c.k === 'created') || TCOLS[0];
   const tRows = [...filtered].sort((a, b) => tsort.d * ((tcol as any).cmp ? (tcol as any).cmp(a, b) : String(tcol.get(a)).localeCompare(String(tcol.get(b)), 'ru')));
   const thClick = (k: string) => setTsort((p) => (p.k === k ? { k, d: -p.d } : { k, d: 1 }));
 
@@ -250,7 +249,7 @@ export function RequestsView({ me, boot, requests, onOpen, onNew, onDrafts, onCo
                     <td className="px-3 py-2 font-mono text-xs font-semibold text-stone-900">{r.number}</td>
                     <td className="px-3 py-2 text-stone-800">
                       <div className="flex items-center gap-1.5">
-                        <span className="block truncate" style={{ maxWidth: 260 }}>{reqTitle(r, boot)}</span>
+                        <span className="block truncate" style={{ maxWidth: 340 }}>{reqComposition(r, boot)}</span>
                         {r.postponed && <Pause className="h-3.5 w-3.5 shrink-0 text-rose-600" />}
                       </div>
                     </td>
@@ -259,7 +258,6 @@ export function RequestsView({ me, boot, requests, onOpen, onNew, onDrafts, onCo
                     <td className="px-3 py-2 text-xs text-stone-500">{objOf(r)?.name || '—'}</td>
                     <td className="px-3 py-2"><span className={`inline-flex items-center rounded-md border px-2 py-0.5 text-xs ${PRI_SELECT_CLS[r.priority]}`}>{PRIORITY_RU[r.priority]}</span></td>
                     <td className="px-3 py-2 font-mono text-xs">{r.due ? fmtDate(r.due) : '—'}</td>
-                    <td className="px-3 py-2"><span className="rounded-full border px-2 py-0.5 text-xs">{STATUS_RU[r.status] || r.status}</span></td>
                     <td className="px-3 py-2 font-mono text-xs text-stone-500">{fmtDate(r.createdAt)}</td>
                     <td className="px-3 py-2 font-mono text-xs">{r.spent != null ? r.spent : '—'}</td>
                   </tr>

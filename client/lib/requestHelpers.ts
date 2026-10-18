@@ -36,6 +36,14 @@ export function reqTitle(r: any, boot: any): string {
   return r.number;
 }
 
+/** В таблицах снабжения/банка колонку «Заявка» занимает состав заявки (позиции), а не объект —
+ *  объект уже виден в соседней колонке/точке. Только у ТМЦ/Производства реально есть позиции,
+ *  остальные типы (без items) просто падают на обычный reqTitle. */
+export function reqComposition(r: any, boot: any): string {
+  if (r.items?.length) return r.items.map((i: any) => i.name).filter(Boolean).join(', ') || reqTitle(r, boot);
+  return reqTitle(r, boot);
+}
+
 export function itemProgress(r: any) {
   const t = r.items || [];
   return { done: t.filter((i: any) => i.fulfilled).length, total: t.length };
