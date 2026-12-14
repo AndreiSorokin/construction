@@ -211,7 +211,8 @@ export default function Home() {
                 onCreated={(o) => { setOrders((p) => [o, ...p]); setNewOrd(false); setOpenOrd(o.id); }} />
     ) : curOrd ? (
       <OrderDetail me={me} boot={boot} o={curOrd} onBack={() => setOpenOrd(null)}
-                   onUpdated={replaceOrd} onPrint={() => setPrintDoc({ kind: 'order', data: curOrd })} />
+                   onUpdated={replaceOrd} onPrint={() => setPrintDoc({ kind: 'order', data: curOrd })}
+                   onDeleted={(id) => { setOrders((prev) => prev.filter((x) => x.id !== id)); setOpenOrd(null); }} />
     ) : (
       <OrdersView me={me} boot={boot} orders={orders} onOpen={setOpenOrd} onNew={() => setNewOrd(true)}
                   onSummary={(period) => setPrintDoc({ kind: 'order-summary', data: { period, orders: orders.filter((o) => o.period === period && o.status !== 'REJECTED') } })} />

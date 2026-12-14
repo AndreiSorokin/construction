@@ -2,18 +2,14 @@ import { BadRequestException, ForbiddenException, Injectable, NotFoundException 
 import { DecisionAction, OrderStatus, Prisma, Role } from '@prisma/client';
 import { PrismaService } from './prisma.service';
 import { MailService } from './mail.service';
+import { FilesService } from './files.service';
 import { AuthUser } from '../decorators/current-user.decorator';
-
-const FULL = {
-  lines: { orderBy: { id: 'asc' as const } },
-  chainSteps: { orderBy: { order_: 'asc' as const } },
-  events: { orderBy: { at: 'asc' as const } },
-  attachments: true,
-};
+import { EditOrderDto } from '../dto/order-extra.dto';
+import { FULL } from './orders.service';
 
 @Injectable()
 export class OrdersExtraService {
-  constructor(private prisma: PrismaService, private mail: MailService) {}
+  constructor(private prisma: PrismaService, private mail: MailService, private files: FilesService) {}
 
   private async getOne(id: string, organizationId: string) {
     const o = await this.prisma.order.findFirst({ where: { id, organizationId }, include: FULL });
@@ -86,5 +82,46 @@ export class OrdersExtraService {
       if (appr?.email) this.mail.notifyApprovalNeeded(appr.email, appr.name, o.number, `/orders/${id}`).catch(() => undefined);
     }
     return this.getOne(id, u.orgId);
+  }
+
+  /** полное редактирование наряда (период/объект/ИП/примечание) — только администратор,
+   *  доступно при любом статусе, в отличие от правки состава работ выше */
+  async editOrder(id: string, u: AuthUser, dto: EditOrderDto) {
+    if (u.role !== Role.ADMIN) throw new ForbiddenException('Изменять период/организацию/объект наряда может только администратор');
+    await this.getOne(id, u.orgId);
+    if (dto.objectId) {
+      const obj = await this.prisma.objectSite.findFirst({ where: { id: dto.objectId, organizationId: u.orgId } });
+      if (!obj) throw new BadRequestException('Объект не найден');
+    }
+    if (dto.ipId) {
+      const ip = await this.prisma.ip.findFirst({ where: { id: dto.ipId, organizationId: u.orgId } });
+      if (!ip) throw new BadRequestException('ИП не найден');
+    }
+    await this.prisma.order.update({
+      where: { id },
+      data: {
+        ...(dto.period !== undefined ? { period: dto.period } : {}),
+        ...(dto.objectId !== undefined ? { objectId: dto.objectId || null } : {}),
+        ...(dto.ipId !== undefined ? { ipId: dto.ipId || null } : {}),
+        ...(dto.note !== undefined ? { note: dto.note } : {}),
+      },
+    });
+    await this.prisma.orderEvent.create({
+      data: { orderId: id, action: DecisionAction.EDITED, byId: u.id, byName: u.name, comment: 'Изменены параметры наряда (период/организация/объект)' },
+    });
+    return this.getOne(id, u.orgId);
+  }
+
+  /** удаление наряда целиком — только администратор, при любом статусе. Каскадно уносит
+   *  позиции/маршрут/историю/вложения в БД — вложения в S3 чистим явно, как при отзыве заявок
+   *  (RequestsExtraService.withdraw), чтобы не плодить сироты в бакете. */
+  async deleteOrder(id: string, u: AuthUser) {
+    if (u.role !== Role.ADMIN) throw new ForbiddenException('Удалить наряд может только администратор');
+    const o = await this.getOne(id, u.orgId);
+    for (const att of o.attachments || []) {
+      await this.files.remove(att.key).catch(() => undefined);
+    }
+    await this.prisma.order.delete({ where: { id } });
+    return { ok: true };
   }
 }

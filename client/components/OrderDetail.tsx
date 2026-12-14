@@ -1,10 +1,10 @@
 'use client';
-import { useState } from 'react';
-import { ArrowLeft, Check, Printer, X } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { ArrowLeft, Check, Printer, Trash2, X } from 'lucide-react';
 import { api } from '@/lib/api';
-import { ORDER_STATUS_CLS, ORDER_STATUS_RU, fmtDateTime, lineSum, money, periodLabel } from '@/lib/format';
+import { MONTHS_RU, ORDER_STATUS_CLS, ORDER_STATUS_RU, fmtDateTime, lineSum, money, periodLabel } from '@/lib/format';
 import { useErrorState } from '@/lib/useErrorState';
-import { Badge, Card, ErrorBox, StageTrack, btnDanger, btnGhost, btnPrimary, inputCls, appConfirm, appPrompt, HistoryModal } from './ui';
+import { Badge, Card, ErrorBox, StageTrack, btnDanger, btnGhost, btnPrimary, inputCls, labelCls, appConfirm, appPrompt, HistoryModal } from './ui';
 import { useRef } from 'react';
 
 /** блок с заголовком внутри одной рамки-«коробки» (шапка + содержимое — единое целое, не два отдельных блока) */
@@ -20,8 +20,8 @@ function Block({ title, right, children }: { title: string; right?: React.ReactN
   );
 }
 
-export function OrderDetail({ me, boot, o, onBack, onUpdated, onPrint }: {
-  me: any; boot: any; o: any; onBack: () => void; onUpdated: (o: any) => void; onPrint: () => void;
+export function OrderDetail({ me, boot, o, onBack, onUpdated, onPrint, onDeleted }: {
+  me: any; boot: any; o: any; onBack: () => void; onUpdated: (o: any) => void; onPrint: () => void; onDeleted?: (id: string) => void;
 }) {
   const [err, setErr] = useErrorState();
   const [busy, setBusy] = useState(false);
@@ -32,9 +32,10 @@ export function OrderDetail({ me, boot, o, onBack, onUpdated, onPrint }: {
   const myTurn = !!curStep && curStep.approverId === me.id;
   const meFull = boot.users.find((u: any) => u.id === me.id) || me;
   const noDecisions = (o.chainSteps || []).every((s: any) => !s.decision);
-  const canEditLines = me.role === 'ADMIN' || myTurn || (o.status === 'REJECTED' && o.requesterId === me.id)
+  const isAdmin = me.role === 'ADMIN';
+  const canEditLines = isAdmin || myTurn || (o.status === 'REJECTED' && o.requesterId === me.id)
     || (o.requesterId === me.id && o.status === 'APPROVAL' && noDecisions);
-  const canPrice = me.role === 'ADMIN' || !!meFull.canPrice;
+  const canPrice = isAdmin || !!meFull.canPrice;
   const [showHist, setShowHist] = useState(false);
   const [editLines, setEditLines] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -46,6 +47,42 @@ export function OrderDetail({ me, boot, o, onBack, onUpdated, onPrint }: {
     try { onUpdated(await fn()); } catch (e: any) { setErr(e?.message || 'Ошибка'); } finally { setBusy(false); }
   };
 
+  // ── полное редактирование параметров наряда (период/объект/ИП/примечание) — только ADMIN ──
+  const now = new Date();
+  const years = useMemo(() => Array.from({ length: 21 }, (_, i) => now.getFullYear() - 10 + i), []); // eslint-disable-line react-hooks/exhaustive-deps
+  const [editInfo, setEditInfo] = useState(false);
+  const [eYear, setEYear] = useState(Number(String(o.period).slice(0, 4)) || now.getFullYear());
+  const [eMonth, setEMonth] = useState(Number(String(o.period).slice(5, 7)) || now.getMonth() + 1);
+  const [eObjectId, setEObjectId] = useState(o.objectId || '');
+  const [eIpId, setEIpId] = useState(o.ipId || '');
+  const [eNewIpName, setENewIpName] = useState('');
+  const [eNote, setENote] = useState(o.note || '');
+  const myObjects = boot.objects.filter((x: any) => isAdmin || x.userIds.includes(me.id));
+
+  const startEditInfo = () => {
+    setEYear(Number(String(o.period).slice(0, 4)) || now.getFullYear());
+    setEMonth(Number(String(o.period).slice(5, 7)) || now.getMonth() + 1);
+    setEObjectId(o.objectId || ''); setEIpId(o.ipId || ''); setENewIpName(''); setENote(o.note || '');
+    setEditInfo(true);
+  };
+  const saveEditInfo = async () => {
+    if (eIpId === '__new__' && !eNewIpName.trim()) { setErr('Введите название нового ИП.'); return; }
+    setErr(''); setBusy(true);
+    try {
+      let ipId = eIpId;
+      if (ipId === '__new__') { const created = await api.ips.create({ name: eNewIpName.trim() }); ipId = created.id; }
+      const period = `${eYear}-${String(eMonth).padStart(2, '0')}`;
+      onUpdated(await api.ordersX.edit(o.id, { period, objectId: eObjectId || null, ipId: ipId || null, note: eNote }));
+      setEditInfo(false);
+    } catch (e: any) { setErr(e?.message || 'Не удалось сохранить'); } finally { setBusy(false); }
+  };
+  const deleteOrderNow = async () => {
+    if (!(await appConfirm(`Удалить наряд ${o.number} безвозвратно? Все позиции, история и вложения будут удалены.`, { okText: 'Удалить', danger: true }))) return;
+    setErr(''); setBusy(true);
+    try { await api.ordersX.remove(o.id); onDeleted?.(o.id); }
+    catch (e: any) { setErr(e?.message || 'Не удалось удалить'); setBusy(false); }
+  };
+
   return (
     <div className="mx-auto sm:w-[85%]">
       <div className="no-print mb-4 flex flex-wrap items-center justify-between gap-2 py-1">
@@ -54,6 +91,9 @@ export function OrderDetail({ me, boot, o, onBack, onUpdated, onPrint }: {
           <button onClick={() => setShowHist(true)} className={btnGhost}>История · {(o.events || []).length}</button>
           {o.status === 'REJECTED' && (o.requesterId === me.id || me.role === 'ADMIN') && (
             <button disabled={busy} className={btnGhost} onClick={() => act(() => api.ordersX.resubmit(o.id))}>Отправить повторно</button>
+          )}
+          {isAdmin && (
+            <button disabled={busy} className={btnDanger} onClick={deleteOrderNow}><Trash2 className="h-4 w-4" /> Удалить наряд</button>
           )}
           <button onClick={onPrint} className={btnGhost}><Printer className="h-4 w-4" /> Печать</button>
         </div>
@@ -66,17 +106,69 @@ export function OrderDetail({ me, boot, o, onBack, onUpdated, onPrint }: {
             <span className="font-mono text-lg font-bold">{o.number}</span>
             <Badge cls={ORDER_STATUS_CLS[o.status]}>{ORDER_STATUS_RU[o.status]}</Badge>
           </div>
-          <span className="text-sm text-stone-400">{fmtDateTime(o.createdAt)}</span>
-        </div>
-        <div className="space-y-1 text-sm">
-          <div><span className="text-stone-400">Объект: </span>{o.object?.name || '—'}</div>
-          <div>
-            <span className="text-stone-400">Период: </span>{periodLabel(o.period)}
-            <span className="text-stone-400"> · Организация: </span>{o.ip?.name || '—'}{o.ip?.vat ? ' (НДС)' : ''}
+          <div className="flex items-center gap-2">
+            <span className="text-sm text-stone-400">{fmtDateTime(o.createdAt)}</span>
+            {isAdmin && !editInfo && (
+              <button className={btnGhost} onClick={startEditInfo}>Изменить</button>
+            )}
           </div>
         </div>
-        <p className="mt-2 text-xs text-stone-400">Заявитель: {requester?.name || '—'}</p>
-        {o.note && <p className="mt-2 rounded-lg bg-stone-50 p-2 text-sm">{o.note}</p>}
+
+        {editInfo ? (
+          <div className="space-y-3">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <label className={labelCls}>За какой месяц</label>
+                <div className="flex flex-wrap gap-2">
+                  <select className={`${inputCls} min-w-[9rem] flex-1`} value={eMonth} onChange={(e) => setEMonth(Number(e.target.value))}>
+                    {MONTHS_RU.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
+                  </select>
+                  <select className={`${inputCls} w-24`} value={eYear} onChange={(e) => setEYear(Number(e.target.value))}>
+                    {years.map((y) => <option key={y} value={y}>{y}</option>)}
+                  </select>
+                </div>
+              </div>
+              <div>
+                <label className={labelCls}>На какое ИП закрыть</label>
+                <select className={inputCls} value={eIpId} onChange={(e) => setEIpId(e.target.value)}>
+                  <option value="">—</option>
+                  {boot.ips.map((x: any) => <option key={x.id} value={x.id}>{x.name}{x.vat === false ? ' (упрощёнка)' : ''}</option>)}
+                  <option value="__new__">+ Новое ИП…</option>
+                </select>
+                {eIpId === '__new__' && (
+                  <input className={`${inputCls} mt-2`} placeholder="Название нового ИП" value={eNewIpName} onChange={(e) => setENewIpName(e.target.value)} autoFocus />
+                )}
+              </div>
+              <div>
+                <label className={labelCls}>Объект</label>
+                <select className={inputCls} value={eObjectId} onChange={(e) => setEObjectId(e.target.value)}>
+                  <option value="">— не указан —</option>
+                  {myObjects.map((x: any) => <option key={x.id} value={x.id}>{x.name}</option>)}
+                </select>
+              </div>
+            </div>
+            <div>
+              <label className={labelCls}>Примечание</label>
+              <textarea className={`${inputCls} min-h-16`} value={eNote} onChange={(e) => setENote(e.target.value)} />
+            </div>
+            <div className="flex gap-2">
+              <button disabled={busy} className={btnPrimary} onClick={saveEditInfo}>Сохранить</button>
+              <button disabled={busy} className={btnGhost} onClick={() => setEditInfo(false)}>Отмена</button>
+            </div>
+          </div>
+        ) : (
+          <>
+            <div className="space-y-1 text-sm">
+              <div><span className="text-stone-400">Объект: </span>{o.object?.name || '—'}</div>
+              <div>
+                <span className="text-stone-400">Период: </span>{periodLabel(o.period)}
+                <span className="text-stone-400"> · Организация: </span>{o.ip?.name || '—'}{o.ip?.vat ? ' (НДС)' : ''}
+              </div>
+            </div>
+            <p className="mt-2 text-xs text-stone-400">Заявитель: {requester?.name || '—'}</p>
+            {o.note && <p className="mt-2 rounded-lg bg-stone-50 p-2 text-sm">{o.note}</p>}
+          </>
+        )}
       </Card>
 
       <Block title="Маршрут согласования">

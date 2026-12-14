@@ -246,6 +246,8 @@ export const api = {
     unconsolidate: (id: string) => POST(`/api/requests/${id}/unconsolidate`, {}),
   },
   ordersX: {
+    edit: (id: string, dto: any) => PATCH(`/api/orders/${id}`, dto),
+    remove: (id: string) => DEL(`/api/orders/${id}`),
     line: (id: string, lineId: string, dto: any) => PATCH(`/api/orders/${id}/lines/${lineId}`, dto),
     removeLine: (id: string, lineId: string) => DEL(`/api/orders/${id}/lines/${lineId}`),
     resubmit: (id: string) => POST(`/api/orders/${id}/resubmit`, {}),

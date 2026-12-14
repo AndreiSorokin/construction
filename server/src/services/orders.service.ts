@@ -5,7 +5,10 @@ import { DecisionAction, OrderStatus, Role } from '@prisma/client';
 import { CreateOrderDto, OrderDecideDto } from '../dto/order.dto';
 import { AuthUser } from '../decorators/current-user.decorator';
 
-const FULL = {
+// общий include для наряда: используется и здесь, и в orders-extra.service.ts — один источник,
+// чтобы «полная» форма наряда не расходилась между сервисами (уже дважды расходилась — сначала
+// порядок позиций, потом attachments/ip/object; см. аналогичный FULL в requests.service.ts)
+export const FULL = {
   // без orderBy Postgres может вернуть строку в другом месте после UPDATE (физическая перезапись
   // строки) — отредактированная позиция «прыгала» вниз списка; сортировка по id держит порядок
   lines: { orderBy: { id: 'asc' as const } },
@@ -13,6 +16,7 @@ const FULL = {
   events: { orderBy: { at: 'asc' as const } },
   ip: true,
   object: true,
+  attachments: true,
 };
 
 @Injectable()
